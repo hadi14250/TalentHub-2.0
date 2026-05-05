@@ -1,0 +1,236 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum Role {
+  ADMIN
+  RECRUITER
+}
+
+enum CandidateStatus {
+  PENDING
+  SHORTLISTED
+  REJECTED
+  TALENT_POOL
+  ON_HOLD
+}
+
+enum InvitationStatus {
+  PENDING
+  SENT
+  OPENED
+  COMPLETED
+  EXPIRED
+}
+
+// ============================================
+// USER (Admin & Recruiter)
+// ============================================
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  firstName String
+  lastName  String
+  role      Role
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  jobs         Job[]
+  videoReviews VideoReview[]
+
+  @@map("users")
+}
+
+// ============================================
+// JOB
+// ============================================
+
+model Job {
+  id                     String   @id @default(uuid())
+  title                  String
+  description            String?  @db.Text
+  internalNotes          String?  @db.Text
+  welcomeMessage         String?  @db.Text
+  invitationEmailContent String?  @db.Text
+  isActive               Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  // Relations
+  recruiterId String
+  recruiter   User        @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+  questions   Question[]
+  candidates  Candidate[]
+
+  @@map("jobs")
+}
+
+// ============================================
+// QUESTION
+// ============================================
+
+model Question {
+  id               String   @id @default(uuid())
+  questionText     String   @db.Text
+  extraDetails     String?  @db.Text
+  maxRecordingTime Int      @default(120) // in seconds
+  thinkingTime     Int      @default(30)  // in seconds
+  maxRetakes       Int      @default(1)
+  orderIndex       Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Relations
+  jobId  String
+  job    Job              @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  videos CandidateVideo[]
+
+  @@map("questions")
+}
+
+// ============================================
+// CANDIDATE
+// ============================================
+
+model Candidate {
+  id        String          @id @default(uuid())
+  firstName String
+  lastName  String
+  email     String
+  phone     String?
+  status    CandidateStatus @default(PENDING)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  // Relations
+  jobId         String
+  job           Job                      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  invitation    CandidateInvitation?
+  videos        CandidateVideo[]
+  statusHistory CandidateStatusHistory[]
+
+  @@unique([email, jobId])
+  @@map("candidates")
+}
+
+// ============================================
+// CANDIDATE INVITATION
+// ============================================
+
+model CandidateInvitation {
+  id          String           @id @default(uuid())
+  token       String           @unique
+  status      InvitationStatus @default(PENDING)
+  sentAt      DateTime?
+  openedAt    DateTime?
+  completedAt DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  // Relations
+  candidateId String    @unique
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_invitations")
+}
+
+// ============================================
+// CANDIDATE VIDEO
+// ============================================
+
+model CandidateVideo {
+  id            String   @id @default(uuid())
+  filePath      String
+  fileName      String
+  mimeType      String   @default("video/webm")
+  fileSize      Int      // in bytes
+  duration      Int?     // in seconds
+  attemptNumber Int      @default(1)
+  isSelected    Boolean  @default(false) // The one selected for submission
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  candidateId String
+  candidate   Candidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  questionId  String
+  question    Question      @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  reviews     VideoReview[]
+
+  @@map("candidate_videos")
+}
+
+// ============================================
+// VIDEO REVIEW
+// ============================================
+
+model VideoReview {
+  id        String   @id @default(uuid())
+  rating    Int?     // 1-5 stars (only for top-level reviews)
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  videoId    String
+  video      CandidateVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  reviewerId String
+  reviewer   User           @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+  
+  // Self-referential relation for replies
+  parentId   String?
+  parent     VideoReview?   @relation("ReviewReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    VideoReview[]  @relation("ReviewReplies")
+
+  @@map("video_reviews")
+}
+
+// ============================================
+// CANDIDATE STATUS HISTORY
+// ============================================
+
+model CandidateStatusHistory {
+  id         String           @id @default(uuid())
+  fromStatus CandidateStatus?
+  toStatus   CandidateStatus
+  changedAt  DateTime         @default(now())
+  notes      String?          @db.Text
+
+  // Relations
+  candidateId String
+  candidate   Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_status_history")
+}
+
+// ============================================
+// SHARE LINK (for read-only access)
+// ============================================
+
+model ShareLink {
+  id           String    @id @default(uuid())
+  token        String    @unique
+  resourceType String    // 'job' or 'candidate'
+  resourceId   String
+  expiresAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@map("share_links")
+}
